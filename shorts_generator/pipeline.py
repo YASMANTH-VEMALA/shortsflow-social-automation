@@ -20,6 +20,9 @@ def _run_local(
     aspect_ratio: str,
     download_format: str,
     language: Optional[str],
+    watermark_text: Optional[str] = None,
+    positive_only: bool = True,
+    caption_style: Optional[str] = "standard",
 ) -> Dict:
     from .local.clipper import crop_highlights_local
     from .local.downloader import download_youtube_local
@@ -34,7 +37,7 @@ def _run_local(
             "Whisper produced no segments. The video may have no detectable speech."
         )
 
-    highlights_result = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
+    highlights_result = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm, positive_only=positive_only)
     all_highlights: List[Dict] = highlights_result.get("highlights", [])
     if not all_highlights:
         raise RuntimeError("Highlight generator returned zero clips.")
@@ -42,7 +45,7 @@ def _run_local(
     top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
     print(f"[pipeline/local] cropping {len(top)} of {len(all_highlights)} candidates", flush=True)
 
-    shorts = crop_highlights_local(source_path, top, aspect_ratio=aspect_ratio)
+    shorts = crop_highlights_local(source_path, top, aspect_ratio=aspect_ratio, watermark_text=watermark_text, caption_style=caption_style)
 
     return {
         "mode": "local",
@@ -94,6 +97,9 @@ def generate_shorts(
     download_format: str = "720",
     language: Optional[str] = None,
     mode: str = "api",
+    watermark_text: Optional[str] = None,
+    positive_only: bool = True,
+    caption_style: Optional[str] = "standard",
 ) -> Dict:
     """Run the full pipeline and return a structured result.
 
@@ -105,6 +111,9 @@ def generate_shorts(
         language: ISO-639-1 to force Whisper language detection.
         mode: "api" (default, MuAPI) or "local" (yt-dlp + faster-whisper +
             OpenAI or Gemini + ffmpeg).
+        watermark_text: Text for watermark (e.g. "@mychannel")
+        positive_only: Filter clips focusing on positive and uplifting highlights
+        caption_style: Option for subtitle rendering ("standard", "suspense", "minimalist", "none")
 
     Returns:
         {
@@ -117,7 +126,7 @@ def generate_shorts(
     """
     mode = (mode or "api").lower()
     if mode == "local":
-        return _run_local(youtube_url, num_clips, aspect_ratio, download_format, language)
+        return _run_local(youtube_url, num_clips, aspect_ratio, download_format, language, watermark_text=watermark_text, positive_only=positive_only, caption_style=caption_style)
     if mode == "api":
         return _run_api(youtube_url, num_clips, aspect_ratio, download_format, language)
     raise ValueError(f"Unknown mode: {mode!r}. Use 'api' or 'local'.")

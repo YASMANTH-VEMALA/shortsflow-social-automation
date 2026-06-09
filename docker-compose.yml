@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  shortsflow:
+    build: .
+    container_name: shortsflow-app
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - RELOAD=false
+      # Supabase Config
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      # API Keys
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - MUAPI_API_KEY=${MUAPI_API_KEY}
+      # Instagram Configuration
+      - INSTAGRAM_USERNAME=${INSTAGRAM_USERNAME}
+      - INSTAGRAM_PASSWORD=${INSTAGRAM_PASSWORD}
+      - INSTAGRAM_2FA_SEED=${INSTAGRAM_2FA_SEED}
+    volumes:
+      # Persist tokens and local configurations
+      - ./token_store:/app/token_store
+      - ./output:/app/output
+      - ./client_secrets.json:/app/client_secrets.json

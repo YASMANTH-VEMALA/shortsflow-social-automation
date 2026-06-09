@@ -92,8 +92,57 @@ def _existing_download(out_dir: str, video_id: str) -> Optional[str]:
     return None
 
 
-def download_youtube_local(video_url: str, fmt: str = "720", out_dir: Optional[str] = None) -> str:
+def download_youtube_local(video_url: str, fmt: str = "2160", out_dir: Optional[str] = None) -> str:
     """Download a remote URL or return a local file path unchanged."""
+    # Check for Google Drive folder link
+    if "drive.google.com/drive/folders" in video_url or "drive.google.com/open?id=" in video_url and "folders" in video_url:
+        raise RuntimeError(
+            "This is a Google Drive folder link. Please configure Google Drive Auto-Posting "
+            "in the 'Automation' tab in the sidebar instead to sync and clip this folder."
+        )
+
+    # Check for Google Sheets link
+    if "docs.google.com/spreadsheets" in video_url:
+        raise RuntimeError(
+            "Google Sheet links are not directly supported as video inputs. "
+            "Please paste a link to a single video file or a YouTube video URL."
+        )
+
+    # Check for Google Drive single video link
+    if "drive.google.com" in video_url:
+        file_id = None
+        # Extract file ID from /file/d/FILE_ID/...
+        match_d = re.search(r"/file/d/([a-zA-Z0-9_-]+)", video_url)
+        if match_d:
+            file_id = match_d.group(1)
+        else:
+            # Extract file ID from open?id=FILE_ID
+            match_id = re.search(r"[?&]id=([a-zA-Z0-9_-]+)", video_url)
+            if match_id:
+                file_id = match_id.group(1)
+        
+        if file_id:
+            out_dir = out_dir or LOCAL_OUTPUT_DIR
+            os.makedirs(out_dir, exist_ok=True)
+            dest_path = os.path.join(out_dir, f"source_drive_{file_id}.mp4")
+            if os.path.exists(dest_path):
+                print(f"[download/local] reusing cached Drive download: {dest_path}", flush=True)
+                return dest_path
+                
+            from shorts_generator.drive_syncer import download_file_from_drive
+            print(f"[download/local] downloading Google Drive file ID: {file_id} → {dest_path}", flush=True)
+            try:
+                download_file_from_drive(file_id, dest_path)
+                return dest_path
+            except Exception as e:
+                # Cleanup if download failed
+                if os.path.exists(dest_path):
+                    try:
+                        os.remove(dest_path)
+                    except Exception:
+                        pass
+                raise RuntimeError(f"Failed to download video from Google Drive: {e}")
+
     local_path = _resolve_local_path(video_url)
     if local_path:
         print(f"[download/local] using local file: {local_path}", flush=True)

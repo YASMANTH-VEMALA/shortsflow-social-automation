@@ -91,6 +91,45 @@ def _resolve_device() -> str:
         return "cpu"
 
 
+def _group_words_to_segments(segments_iter):
+    """Chunks word-level timestamps from faster-whisper into small, 1-3 word segments."""
+    segments = []
+    for s in segments_iter:
+        if getattr(s, "words", None):
+            words = list(s.words)
+            i = 0
+            while i < len(words):
+                group = []
+                group.append(words[i])
+                i += 1
+                while i < len(words):
+                    # Group max 3 words
+                    if len(group) >= 3:
+                        break
+                    # Break on a pause gap greater than 0.4 seconds
+                    gap = words[i].start - group[-1].end
+                    if gap > 0.4:
+                        break
+                    group.append(words[i])
+                    i += 1
+                
+                seg_start = float(group[0].start)
+                seg_end = float(group[-1].end)
+                seg_text = " ".join([w.word.strip() for w in group])
+                if seg_text:
+                    segments.append({
+                        "start": seg_start,
+                        "end": seg_end,
+                        "text": seg_text
+                    })
+        else:
+            segments.append({
+                "start": float(s.start),
+                "end": float(s.end),
+                "text": (s.text or "").strip(),
+            })
+    return segments
+
 def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
     cache_path = _transcript_cache_path(media_path)
@@ -125,16 +164,25 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
         language=language,
         beam_size=5,
         vad_filter=True,
+        word_timestamps=True,
         condition_on_previous_text=False,
     )
 
-    segments = []
-    for s in segments_iter:
-        segments.append({
-            "start": float(s.start),
-            "end": float(s.end),
-            "text": (s.text or "").strip(),
-        })
+    segments = _group_words_to_segments(segments_iter)
+
+    # Self-healing fallback: If VAD filter was too aggressive and removed all segments,
+    # retry the transcription without the VAD filter.
+    if not segments:
+        print("[transcribe/local] VAD filter returned no segments. Retrying without VAD filter...", flush=True)
+        segments_iter, info = model.transcribe(
+            media_path,
+            language=language,
+            beam_size=5,
+            vad_filter=False,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+        )
+        segments = _group_words_to_segments(segments_iter)
 
     duration = float(getattr(info, "duration", 0.0)) or (segments[-1]["end"] if segments else 0.0)
     print(f"[transcribe/local] {len(segments)} segments, {duration:.0f}s of audio", flush=True)

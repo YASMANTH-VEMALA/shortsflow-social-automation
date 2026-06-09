@@ -38,6 +38,19 @@ Virality signals to prioritize (ranked by impact):
 8. PRACTICAL VALUE — a concrete tip, hack, or insight the viewer can immediately apply
 """
 
+POSITIVE_VIRALITY_CRITERIA = """
+Virality signals to prioritize (strictly positive/uplifting focus):
+1. POSITIVE / UPLIFTING MOMENTS — inspiring stories of success, resilience, or kindness; motivational insights that leave the viewer feeling energized.
+2. HOOK MOMENTS — statements that create immediate curiosity ("The best advice I got...", "A simple rule that changed my life...")
+3. REVELATION MOMENTS — surprising positive facts, life hacks, or confessions that reframe how the viewer thinks.
+4. PRACTICAL VALUE & EDUCATION — a concrete tip, strategy, or insight the viewer can immediately apply to improve their life, career, or mindset.
+5. STORY PEAKS — the climax or twist of a positive, funny, or uplifting anecdote.
+6. EMOTIONAL PEAKS — genuine laughter, excitement, inspiration, or vulnerability.
+7. QUOTABLE ONE-LINERS — a highly inspirational sentence that works as a standalone quote card.
+
+CRITICAL RULE: DO NOT select any negative, depressing, sad, toxic, angry, or highly confrontational/negative conflict moments. Enforce positive, motivating, or educational energy.
+"""
+
 
 HIGHLIGHT_SYSTEM_PROMPT = """You are an elite short-form video editor who has studied thousands of viral clips on TikTok, Instagram Reels, and YouTube Shorts. You know exactly what makes viewers stop scrolling, watch to the end, and share.
 
@@ -120,9 +133,9 @@ def detect_content_type(transcript: Dict, llm_fn: LLMFn = call_muapi_llm) -> Dic
         return {"content_type": "other", "density": "medium"}
 
 
-def build_transcript_text(transcript: Dict) -> str:
+def build_transcript_text(transcript: Dict, offset: float = 0.0) -> str:
     segments = transcript.get("segments", [])
-    return "\n".join(f"[{s['start']:.1f}s] {s['text'].strip()}" for s in segments)
+    return "\n".join(f"[{max(0.0, s['start'] - offset):.1f}s] {s['text'].strip()}" for s in segments)
 
 
 def chunk_transcript(transcript: Dict) -> List[Dict]:
@@ -153,14 +166,16 @@ def call_highlight_api(
     num_clips: int,
     is_chunk: bool = False,
     llm_fn: LLMFn = call_muapi_llm,
+    positive_only: bool = True,
 ) -> Dict:
     # Ask for ~2× the user's target so dedupe has headroom, but cap so the model
     # doesn't have to generate a huge JSON payload (which times out gpt-5-mini).
     target = max(num_clips * 2, 5)
     natural_max = max(2 if is_chunk else 3, int(duration / 90))
     min_clips = min(target, natural_max, 8)
+    criteria = POSITIVE_VIRALITY_CRITERIA if positive_only else VIRALITY_CRITERIA
     system = HIGHLIGHT_SYSTEM_PROMPT.format(
-        virality_criteria=VIRALITY_CRITERIA,
+        virality_criteria=criteria,
         content_type=content_info.get("content_type", "other"),
         density=content_info.get("density", "medium"),
         num_clips_instruction=f"Generate at least {min_clips} highlights",
@@ -195,6 +210,7 @@ def get_highlights(
     transcript: Dict,
     num_clips: int = 3,
     llm_fn: Optional[LLMFn] = None,
+    positive_only: bool = True,
 ) -> Dict:
     """Main entry point — returns {highlights: [...]} sorted by score.
 
@@ -212,9 +228,9 @@ def get_highlights(
         all_highlights: List[Dict] = []
         for i, chunk in enumerate(chunks):
             offset = chunk.get("_offset", 0)
-            text = build_transcript_text(chunk)
+            text = build_transcript_text(chunk, offset=offset)
             print(f"[highlights] chunk {i + 1}/{len(chunks)} (offset {offset:.0f}s)", flush=True)
-            result = call_highlight_api(text, content_info, chunk["duration"], num_clips=num_clips, is_chunk=True, llm_fn=llm_fn)
+            result = call_highlight_api(text, content_info, chunk["duration"], num_clips=num_clips, is_chunk=True, llm_fn=llm_fn, positive_only=positive_only)
             for h in result.get("highlights", []):
                 h["start_time"] = float(h["start_time"]) + offset
                 h["end_time"] = float(h["end_time"]) + offset
@@ -222,7 +238,7 @@ def get_highlights(
         highlights = dedupe_highlights(all_highlights)
     else:
         text = build_transcript_text(transcript)
-        result = call_highlight_api(text, content_info, duration, num_clips=num_clips, llm_fn=llm_fn)
+        result = call_highlight_api(text, content_info, duration, num_clips=num_clips, llm_fn=llm_fn, positive_only=positive_only)
         highlights = dedupe_highlights(result.get("highlights", []))
 
     return {"highlights": highlights}

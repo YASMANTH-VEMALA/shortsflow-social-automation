@@ -1,0 +1,27 @@
+# Exclude local configuration and secrets
+.env
+client_secrets.json
+
+# Exclude local environment and caches
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.claude/
+
+# Exclude local outputs and media
+output/
+*.mp4
+*.srt
+frontend/
+
+# Exclude local binaries (installed via apt-get in Dockerfile instead)
+ffmpeg
+ffprobe
+./ffmpeg
+./ffprobe
+/ffmpeg
+/ffprobe
+
+
